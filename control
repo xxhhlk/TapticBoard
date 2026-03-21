@@ -1,0 +1,10 @@
+Package: com.xxhhlk.tapticboard
+Name: TapticBoard
+Version: 1.1.4
+Architecture: iphoneos-arm
+Description: TapticKeyboard without any lag! Special thanks to p2kdev for the original work！
+Maintainer: xxhhlk
+Author: xxhhlk
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader, firmware (>= 13.0)
+Conflicts: com.p2kdev.tapticboard
