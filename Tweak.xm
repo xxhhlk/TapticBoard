@@ -1,16 +1,48 @@
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 
-static UIImpactFeedbackGenerator *feedbackGenerator;
+static UIImpactFeedbackGenerator *feedbackGenerator = nil;
 static NSInteger currentStyle = 3; // default Soft
 
+// 前向声明
+static void initFeedbackGenerator(void);
+
+static NSInteger lastLoadedStyle = -1;
+
 static void loadPreferences() {
-    NSDictionary *prefs = [[NSDictionary alloc] initWithContentsOfFile:@"/var/mobile/Library/Preferences/com.xxhhlk.tapticboard.plist"];
-    if (prefs) {
-        NSNumber *styleNum = prefs[@"tapticStyle"];
-        if (styleNum) {
-            currentStyle = [styleNum intValue];
+    // 使用 CFPreferencesCopyAppValue 读取偏好设置，利用系统缓存机制
+    CFNumberRef styleNum = (CFNumberRef)CFPreferencesCopyAppValue(
+        CFSTR("tapticStyle"),
+        CFSTR("com.xxhhlk.tapticboard")
+    );
+    
+    if (styleNum) {
+        NSInteger newStyle;
+        CFNumberGetValue(styleNum, kCFNumberNSIntegerType, &newStyle);
+        CFRelease(styleNum);
+        
+        // 如果设置发生变化，重置反馈生成器，下次按键时重新初始化
+        if (newStyle != lastLoadedStyle) {
+            currentStyle = newStyle;
+            lastLoadedStyle = newStyle;
+            // 释放旧的生成器，下次按键触发时重新初始化
+            feedbackGenerator = nil;
         }
+    }
+}
+
+// CFNotificationCenter 回调函数
+static void PreferencesChangedCallback(CFNotificationCenterRef center,
+                                        void *observer,
+                                        CFNotificationName name,
+                                        const void *object,
+                                        CFDictionaryRef userInfo) {
+    loadPreferences();
+}
+
+static void initFeedbackGenerator() {
+    if (feedbackGenerator != nil) {
+        return;
     }
     
     UIImpactFeedbackStyle feedbackStyle;
@@ -50,7 +82,7 @@ static void loadPreferences() {
     %orig;
     
     if (!feedbackGenerator) {
-        loadPreferences();
+        initFeedbackGenerator();
     }
     
     [feedbackGenerator impactOccurred];
@@ -61,20 +93,26 @@ static void loadPreferences() {
 
 %ctor {
     @autoreleasepool {
-        // 检查进程名，避免在 SpringBoard 中加载
         NSString *processName = [[NSProcessInfo processInfo] processName];
-        if ([processName rangeOfString:@"SpringBoard"].location != NSNotFound) {
+        
+        // 只过滤明显不相关的系统守护进程
+        if ([processName isEqualToString:@"backboardd"] ||
+            [processName isEqualToString:@"CommCenter"] ||
+            [processName isEqualToString:@"wifid"]) {
             return;
         }
         
+        // 只加载偏好设置，不初始化反馈生成器
         loadPreferences();
         
-        // 监听键盘显示通知
-        [[NSNotificationCenter defaultCenter] addObserverForName:@"_UIKeyboardWillShowNotification" 
-                                                        object:nil 
-                                                         queue:[NSOperationQueue mainQueue] 
-                                                    usingBlock:^(NSNotification *note) {
-            loadPreferences();
-        }];
+        // 使用 CFNotificationCenter 监听设置变化通知（跨进程，立即生效）
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            NULL,
+            PreferencesChangedCallback,
+            CFSTR("com.xxhhlk.tapticboard.preferencesChanged"),
+            NULL,
+            CFNotificationSuspensionBehaviorDeliverImmediately
+        );
     }
 }

@@ -1,6 +1,7 @@
 #import "TBRootListController.h"
 #import <Preferences/PSSpecifier.h>
 #import <UIKit/UIKit.h>
+#import <CoreFoundation/CoreFoundation.h>
 
 @implementation TBRootListController
 
@@ -13,11 +14,30 @@
 
 // 当设置值改变时触发触觉反馈预览
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
-    [super setPreferenceValue:value specifier:specifier];
-    
     // 触发对应风格的触觉反馈
     if ([specifier.identifier isEqualToString:@"tapticStyle"]) {
-        [self previewHapticForStyle:[value integerValue]];
+        NSInteger styleValue = [value integerValue];
+        
+        // 先保存值
+        [super setPreferenceValue:value specifier:specifier];
+        
+        // 强制同步 plist 写入，确保其他进程能读取到最新值
+        CFPreferencesSynchronize(CFSTR("com.xxhhlk.tapticboard"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        
+        // 延迟发送通知，确保文件系统同步完成
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFSTR("com.xxhhlk.tapticboard.preferencesChanged"),
+                NULL,
+                NULL,
+                true
+            );
+        });
+        
+        [self previewHapticForStyle:styleValue];
+    } else {
+        [super setPreferenceValue:value specifier:specifier];
     }
 }
 
